@@ -1,0 +1,9 @@
+# Optional local inference dependencies for migrated BettaFish sentiment models.
+# Install in Docker with: docker compose build --build-arg INSTALL_ML=true api-server
+torch>=2.0.0
+transformers>=4.30.0
+sentence-transformers>=2.2.2
+scikit-learn>=1.3.0
+xgboost>=2.0.0
+jieba==0.42.1
+pandas>=2.0.0

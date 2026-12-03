@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MindVision ContentItem",
+  "type": "object",
+  "required": ["id", "platform", "content_type", "title", "text", "risk_status"],
+  "properties": {
+    "id": { "type": "string" },
+    "platform": { "type": "string" },
+    "content_type": { "type": "string", "enum": ["text", "image", "video", "mixed"] },
+    "title": { "type": "string" },
+    "text": { "type": "string" },
+    "author_name": { "type": ["string", "null"] },
+    "source_url": { "type": ["string", "null"] },
+    "risk_status": { "type": "string", "enum": ["pending", "analyzed", "failed"] }
+  }
+}

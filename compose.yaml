@@ -1,0 +1,176 @@
+name: mindvision-source
+
+x-runtime: &runtime
+  image: ${MINDVISION_IMAGE_NAMESPACE:-mindvision-source}/api:2.1.0
+  platform: linux/amd64
+  restart: unless-stopped
+  env_file:
+    - path: ./runtime.env
+      required: false
+
+services:
+  web-admin:
+    image: ${MINDVISION_IMAGE_NAMESPACE:-mindvision-source}/web:2.1.0
+    platform: linux/amd64
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MINDVISION_PORT:-3000}:3000"
+    depends_on:
+      api-server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  api-server:
+    <<: *runtime
+    environment: &api_environment
+      MINDVISION_WORKER_MODE: external
+      ADMIN_DEFAULT_PASSWORD: ${MINDVISION_ADMIN_PASSWORD:?Set MINDVISION_ADMIN_PASSWORD in .env}
+      DATABASE_URL: postgresql+psycopg://mindvision@postgres:5432/mindvision?password=${MINDVISION_POSTGRES_PASSWORD:?Set MINDVISION_POSTGRES_PASSWORD in .env}
+      REDIS_URL: redis://redis:6379/0
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: mindvision
+      MINIO_SECRET_KEY: ${MINDVISION_MINIO_PASSWORD:?Set MINDVISION_MINIO_PASSWORD in .env}
+      QDRANT_URL: http://qdrant:6333
+      MINDVISION_MCP_ENABLED: "true"
+      MINDVISION_SEARCH_MCP_URL: http://search-mcp:8101/mcp
+      MINDVISION_KNOWLEDGE_MCP_URL: http://knowledge-mcp:8102/mcp
+      MINDVISION_REPORT_MCP_URL: http://report-mcp:8103/mcp
+    volumes: &api_volumes
+      - runtime-config:/workspace/config
+      - checkpoints:/workspace/data/runtime-checkpoints
+      - reports:/workspace/data/mcp-reports
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_started
+      qdrant:
+        condition: service_started
+      search-mcp:
+        condition: service_healthy
+      knowledge-mcp:
+        condition: service_healthy
+      report-mcp:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json, urllib.request as u; h=json.load(u.urlopen('http://127.0.0.1:8000/health', timeout=5)); assert h['status']==h['database']=='ok' and all(h[s]['status']=='ok' for s in ('redis','minio','qdrant'))"]
+      interval: 10s
+      timeout: 8s
+      retries: 10
+
+  harness-worker:
+    <<: *runtime
+    command: ["python", "-m", "app.harness_worker"]
+    environment: *api_environment
+    volumes: *api_volumes
+    stop_grace_period: 40s
+    depends_on:
+      api-server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,time; assert time.time() - os.stat('/tmp/mindvision-worker.pulse').st_mtime < 35"]
+      interval: 10s
+      timeout: 4s
+      retries: 4
+
+  search-mcp:
+    <<: *runtime
+    command: ["python", "/workspace/services/search-mcp/server_v2.py"]
+    volumes:
+      - runtime-config:/workspace/config:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8101), 2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  knowledge-mcp:
+    <<: *runtime
+    command: ["python", "/workspace/services/knowledge-mcp/server_v2.py"]
+    environment:
+      QDRANT_URL: http://qdrant:6333
+    volumes:
+      - runtime-config:/workspace/config:ro
+    depends_on:
+      qdrant:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8102), 2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  report-mcp:
+    <<: *runtime
+    command: ["python", "/workspace/services/report-mcp/server_v2.py"]
+    environment:
+      REPORT_MCP_DIR: /workspace/data/mcp-reports
+    volumes:
+      - reports:/workspace/data/mcp-reports
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8103), 2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  postgres:
+    image: postgres:16.11
+    platform: linux/amd64
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mindvision
+      POSTGRES_PASSWORD: ${MINDVISION_POSTGRES_PASSWORD:?Set MINDVISION_POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: mindvision
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "mindvision", "-d", "mindvision"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redis:
+    image: redis:7.4.7
+    platform: linux/amd64
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  minio:
+    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    platform: linux/amd64
+    restart: unless-stopped
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: mindvision
+      MINIO_ROOT_PASSWORD: ${MINDVISION_MINIO_PASSWORD:?Set MINDVISION_MINIO_PASSWORD in .env}
+    volumes:
+      - minio:/data
+
+  qdrant:
+    image: qdrant/qdrant:v1.18.0
+    platform: linux/amd64
+    restart: unless-stopped
+    volumes:
+      - qdrant:/qdrant/storage
+
+volumes:
+  postgres:
+  redis:
+  minio:
+  qdrant:
+  reports:
+  checkpoints:
+  runtime-config:

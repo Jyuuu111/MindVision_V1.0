@@ -1,0 +1,32 @@
+{
+  "name": "mindvision-web-admin",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.51.0",
+    "echarts": "6.1.0",
+    "next": "15.5.29",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zustand": "^4.5.4"
+  },
+  "overrides": {
+    "nanoid": "3.3.20",
+    "postcss": "8.5.33",
+    "source-map-js": "1.2.4"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.10",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "eslint": "^8.57.0",
+    "eslint-config-next": "15.5.29",
+    "typescript": "^5.5.3"
+  }
+}

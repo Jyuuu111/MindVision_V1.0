@@ -1,0 +1,9 @@
+services:
+  api-server:
+    build:
+      context: .
+      dockerfile: infra/docker/release-api.Dockerfile
+  web-admin:
+    build:
+      context: .
+      dockerfile: infra/docker/release-web.Dockerfile
